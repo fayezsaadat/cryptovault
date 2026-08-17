@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Settings · CryptoVault</title>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <script src="assets/app.js"></script>
+  <script src="assets/layout.js"></script>
+  <script>
+  (async function(){
+    const page = await renderLayout("settings"); if(!page) return;
+    const [me, hist] = await Promise.all([api("me"), api("get_login_history")]);
+    const u = me.ok ? me.user : getUser();
+    const logins = hist.logins || [];
+    page.innerHTML = `<h1 style="margin-bottom:18px">Settings</h1>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start">
+        <div class="card">
+          <h3>Profile</h3>
+          <label>Name</label><input id="name" value="${u.name||''}" />
+          <label>Email (read-only)</label><input value="${u.email||''}" disabled />
+          <label>UID</label><input value="${u.uid||''}" disabled />
+          <button class="btn block" style="margin-top:16px" id="saveProfile">Save Profile</button>
+        </div>
+        <div class="card">
+          <h3>Change Password</h3>
+          <label>Current password</label><input id="curPass" type="password" />
+          <label>New password</label><input id="newPass" type="password" />
+          <button class="btn block" style="margin-top:16px" id="savePass">Change Password</button>
+        </div>
+        <div class="card">
+          <h3>Recent Logins</h3>
+          <div class="table-wrap"><table><thead><tr><th>IP</th><th>Device</th><th>Date</th></tr></thead>
+          <tbody>${logins.length? logins.map(l=>`<tr><td class="num">${l.ip}</td><td class="muted" style="max-width:200px;overflow:hidden;text-overflow:ellipsis">${l.device}</td><td class="num muted">${l.created_at}</td></tr>`).join("") : `<tr><td colspan="3" class="muted">No login records.</td></tr>`}</tbody></table></div>
+        </div>
+      </div>`;
+    document.getElementById("saveProfile").onclick=async(e)=>{
+      const name=document.getElementById("name").value.trim();
+      if(!name)return toast("Name required","error");
+      e.target.disabled=true;
+      const r=await api("update_profile",{name});
+      e.target.disabled=false;
+      if(r.ok){toast("Profile updated","success");const nu={...u,name};setSession(localStorage.getItem("cv_token"),nu);}
+      else toast(r.message||"Failed","error");
+    };
+    document.getElementById("savePass").onclick=async(e)=>{
+      const current=document.getElementById("curPass").value;
+      const nw=document.getElementById("newPass").value;
+      if(nw.length<6)return toast("New password must be 6+ chars","error");
+      e.target.disabled=true;
+      const r=await api("change_password",{current,new:nw});
+      e.target.disabled=false;
+      if(r.ok){toast("Password changed","success");document.getElementById("curPass").value="";document.getElementById("newPass").value="";}
+      else toast(r.message||"Failed","error");
+    };
+  })();
+  </script>
+</body>
+</html>

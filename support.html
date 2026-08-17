@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Support · CryptoVault</title>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <script src="assets/app.js"></script>
+  <script src="assets/layout.js"></script>
+  <script>
+  (async function(){
+    const page = await renderLayout("support"); if(!page) return;
+    page.innerHTML = `<h1 style="margin-bottom:18px">Support</h1>
+      <div class="grid" style="grid-template-columns:1fr 1fr;align-items:start" id="sGrid">
+        <div class="card">
+          <h3>New Ticket</h3>
+          <label>Subject</label><input id="subject" placeholder="Brief subject" />
+          <label>Message</label><textarea id="message" rows="4" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);border-radius:12px;padding:12px;font-family:inherit"></textarea>
+          <button class="btn block" style="margin-top:16px" id="createBtn">Submit Ticket</button>
+        </div>
+        <div class="card">
+          <h3>My Tickets</h3>
+          <div id="ticketList" class="muted">Loading…</div>
+        </div>
+      </div>`;
+    const grid=document.getElementById("sGrid");
+    const fix=()=>grid.style.gridTemplateColumns=window.innerWidth<800?"1fr":"1fr 1fr"; fix();window.addEventListener("resize",fix);
+
+    async function loadTickets(){
+      const r=await api("get_tickets");
+      const list=document.getElementById("ticketList");
+      const tickets=r.tickets||[];
+      list.innerHTML = tickets.length? tickets.map(t=>`
+        <div style="padding:11px 0;border-bottom:1px solid var(--border)">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <b>${t.subject}</b><span class="pill ${t.status==='answered'?'completed':t.status==='closed'?'rejected':'open'}">${t.status}</span>
+          </div>
+          <div class="muted" style="font-size:11px;margin-top:4px">#${t.id} · ${t.created_at}</div>
+          <button class="btn ghost sm" style="margin-top:8px" onclick="viewTicket(${t.id})">View conversation</button>
+          <div id="msgs-${t.id}"></div>
+        </div>`).join("") : `<span class="muted">No tickets yet.</span>`;
+    }
+    window.viewTicket=async(id)=>{
+      const box=document.getElementById("msgs-"+id);
+      if(box.dataset.open){box.innerHTML="";box.dataset.open="";return;}
+      box.dataset.open="1";
+      const r=await api("get_ticket_messages",{ticket_id:id});
+      const msgs=r.messages||[];
+      box.innerHTML=`<div style="margin-top:10px;display:flex;flex-direction:column;gap:8px">${msgs.map(m=>`
+        <div style="align-self:${m.sender==='user'?'flex-end':'flex-start'};max-width:85%;background:${m.sender==='user'?'var(--panel2)':'rgba(252,213,53,.1)'};padding:8px 12px;border-radius:12px;font-size:13px">
+          <div>${m.body}</div><div class="muted" style="font-size:10px;margin-top:3px">${m.sender} · ${timeAgo(m.created_at)}</div>
+        </div>`).join("")}</div>
+        <div style="display:flex;gap:6px;margin-top:8px">
+          <input id="reply-${id}" placeholder="Reply…" style="flex:1"/>
+          <button class="btn sm" onclick="reply(${id})">Send</button>
+        </div>`;
+    };
+    window.reply=async(id)=>{
+      const inp=document.getElementById("reply-"+id);
+      const message=inp.value.trim(); if(!message)return;
+      const r=await api("reply_ticket",{ticket_id:id,message});
+      if(r.ok){inp.value="";box_reopen(id);}else toast(r.message||"Failed","error");
+    };
+    const box_reopen=(id)=>{const box=document.getElementById("msgs-"+id);box.dataset.open="";window.viewTicket(id);};
+
+    document.getElementById("createBtn").onclick=async(e)=>{
+      const subject=document.getElementById("subject").value.trim();
+      const message=document.getElementById("message").value.trim();
+      if(!subject||!message)return toast("Enter subject and message","error");
+      e.target.disabled=true;
+      const r=await api("create_ticket",{subject,message});
+      e.target.disabled=false;
+      if(r.ok){toast("Ticket submitted","success");document.getElementById("subject").value="";document.getElementById("message").value="";loadTickets();}
+      else toast(r.message||"Failed","error");
+    };
+    loadTickets();
+  })();
+  </script>
+</body>
+</html>

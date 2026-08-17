@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login · CryptoVault</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <div class="auth-wrap">
+    <div class="card auth-card lift">
+      <div class="brand"><div class="logo">CV</div><h2 style="background:linear-gradient(135deg,var(--yellow),var(--green));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent">CryptoVault</h2></div>
+      <p class="muted" style="text-align:center;margin-bottom:20px">Sign in to your account</p>
+      <label>Email</label>
+      <input id="email" type="email" placeholder="Login" />
+      <label>Password</label>
+      <input id="password" type="password" placeholder="Password" />
+      <button class="btn block" id="loginBtn" style="margin-top:20px">Sign In</button>
+      <p class="muted" style="text-align:center;margin-top:16px;font-size:13px">
+        No account? <a href="register.html" style="color:var(--yellow)">Create one</a>
+      </p>
+    </div>
+  </div>
+
+  <script src="assets/app.js"></script>
+  <script>
+    if (isLoggedIn()) location.href = "dashboard.html";
+    const btn = document.getElementById("loginBtn");
+    async function doLogin() {
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+      if (!email || !password) return toast("Enter email and password", "error");
+      btn.disabled = true; btn.textContent = "Signing in…";
+      const r = await api("login", { email, password });
+      btn.disabled = false; btn.textContent = "Sign In";
+      if (r.ok) {
+        setSession(r.token, r.user);
+        toast("Welcome back!", "success");
+        if (r.user.role === "admin") {
+          // Admins use the separate admin area (its own session).
+          toast("Please sign in through the admin area", "info");
+          setTimeout(() => (location.href = "admin/index.html"), 800);
+        } else {
+          setTimeout(() => (location.href = "dashboard.html"), 500);
+        }
+      } else {
+        toast(r.message || "Login failed", "error");
+      }
+    }
+    btn.onclick = doLogin;
+    document.getElementById("password").addEventListener("keydown", (e) => { if (e.key === "Enter") doLogin(); });
+  </script>
+</body>
+</html>

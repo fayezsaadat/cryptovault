@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Register · CryptoVault</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <div class="auth-wrap">
+    <div class="card auth-card lift">
+      <div class="brand"><div class="logo">CV</div><h2 style="background:linear-gradient(135deg,var(--yellow),var(--green));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent">CryptoVault</h2></div>
+
+      <div id="step1">
+        <p class="muted" style="text-align:center;margin-bottom:20px">Create your account</p>
+        <label>Full name</label>
+        <input id="name" placeholder="Your name" />
+        <label>Email</label>
+        <input id="email" type="email" placeholder="you@example.com" />
+        <label>Password (min 6 chars)</label>
+        <input id="password" type="password" placeholder="••••••••" />
+        <label>Referral code (optional)</label>
+        <input id="invite" placeholder="CVXXXXXX" />
+        <button class="btn block" id="regBtn" style="margin-top:20px">Create Account</button>
+        <p class="muted" style="text-align:center;margin-top:16px;font-size:13px">
+          Already have an account? <a href="login.html" style="color:var(--yellow)">Sign in</a>
+        </p>
+      </div>
+
+      <div id="step2" style="display:none">
+        <p class="muted" style="text-align:center;margin-bottom:8px">Enter the verification code</p>
+        <div class="demo-banner" id="otpHint" style="text-align:center"></div>
+        <label>OTP Code</label>
+        <input id="otp" placeholder="6-digit code" inputmode="numeric" />
+        <button class="btn block" id="verifyBtn" style="margin-top:20px">Verify & Continue</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="assets/app.js"></script>
+  <script>
+    if (isLoggedIn()) location.href = "dashboard.html";
+    let regEmail = "";
+
+    const regBtn = document.getElementById("regBtn");
+    regBtn.onclick = async () => {
+      const name = document.getElementById("name").value.trim();
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+      const invitedBy = document.getElementById("invite").value.trim();
+      if (!email || password.length < 6) return toast("Valid email and 6+ char password required", "error");
+      regBtn.disabled = true; regBtn.textContent = "Creating…";
+      const r = await api("register", { name, email, password, invitedBy });
+      regBtn.disabled = false; regBtn.textContent = "Create Account";
+      if (r.ok) {
+        regEmail = email;
+        document.getElementById("step1").style.display = "none";
+        document.getElementById("step2").style.display = "block";
+        document.getElementById("otpHint").innerHTML = r.otp_demo
+          ? `Your verification code is <b>${r.otp_demo}</b>`
+          : "A code was sent to your email.";
+      } else {
+        toast(r.message || "Registration failed", "error");
+      }
+    };
+
+    const verifyBtn = document.getElementById("verifyBtn");
+    verifyBtn.onclick = async () => {
+      const otp = document.getElementById("otp").value.trim();
+      if (!otp) return toast("Enter the code", "error");
+      verifyBtn.disabled = true; verifyBtn.textContent = "Verifying…";
+      const r = await api("verify", { email: regEmail, otp });
+      verifyBtn.disabled = false; verifyBtn.textContent = "Verify & Continue";
+      if (r.ok) {
+        toast("Verified! Please sign in.", "success");
+        setTimeout(() => (location.href = "login.html"), 800);
+      } else {
+        toast(r.message || "Invalid code", "error");
+      }
+    };
+  </script>
+</body>
+</html>

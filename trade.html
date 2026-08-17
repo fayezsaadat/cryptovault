@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trade · CryptoVault</title>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <script src="assets/app.js"></script>
+  <script src="assets/instruments.js"></script>
+  <script src="assets/candles.js"></script>
+  <script src="assets/sixty.js"></script>
+  <script src="assets/layout.js"></script>
+  <script>
+  (async function(){
+    const page = await renderLayout("trade"); if(!page) return;
+    const [instruments, w] = await Promise.all([fetchAllInstruments(), api("get_wallet")]);
+    let avail = w.ok ? Number(w.wallet.available) : 0;
+
+    const tradeList = instruments.filter(m=>m.symbol!=="USDT");
+    const bySym = {}; tradeList.forEach(m=>bySym[m.symbol]=m);
+
+    // state
+    // Initial symbol can be passed from the Markets page via ?symbol=XXX
+    const urlSym = new URLSearchParams(location.search).get("symbol");
+    let sym = (urlSym && bySym[urlSym]) ? urlSym : "BTCUSDT";
+    let tf="15m", tradeMode="futures", side="long", orderType="market", leverage=20, pctActive=null;
+
+    const labelOf=(s)=>{const m=bySym[s];return m?(m.cls==="crypto"?s.replace("USDT","/USDT"):m.symbol):s;};
+    const priceOf=(s)=>(bySym[s]||{}).price||0;
+    const digitsOf=(m)=>m.digits||(m.price>100?2:m.price>1?4:8);
+    const fmtP=(m)=>{if(!m)return"0";const d=digitsOf(m);const p=Number(m.price).toLocaleString("en-US",{maximumFractionDigits:d});return m.cls==="forex"?p:"$"+p;};
+
+    const groupLabels={crypto:"Crypto",forex:"Forex",commodities:"Commodities",stocks:"Stocks",indices:"Indices"};
+    const optionsHtml=Object.keys(groupLabels).map(cl=>{
+      const items=tradeList.filter(m=>m.cls===cl); if(!items.length)return"";
+      return `<optgroup label="${groupLabels[cl]}">${items.map(m=>`<option value="${m.symbol}">${m.cls==='crypto'?m.symbol.replace('USDT','/USDT'):m.symbol}${m.name!==m.symbol?' — '+m.name:''}</option>`).join("")}</optgroup>`;
+    }).join("");
+
+    const tfs=["1m","5m","15m","30m","1H","4H","1D"];
+
+    page.innerHTML = `
+      <div class="trade-layout" id="tl">
+        <!-- LEFT: chart -->
+        <div class="glass">
+          <div class="chart-head">
+            <div class="chart-asset">
+              <select id="symSel" style="width:auto;max-width:220px;background:var(--panel2);border-radius:10px">${optionsHtml}</select>
+            </div>
+            <div>
+              <div class="chart-price num" id="bigPrice">—</div>
+              <div class="num" id="chgLine" style="font-size:12.5px"></div>
+            </div>
+            <div style="flex:1"></div>
+            <div class="tf-bar" id="tfBar">${tfs.map(t=>`<button class="tf ${t===tf?'active':''}" data-tf="${t}">${t}</button>`).join("")}</div>
+          </div>
+          <div style="padding:10px 8px 4px"><div style="position:relative;width:100%"><canvas id="chart"></canvas></div></div>
+          <div class="mkt-stats">
+            <div class="mkt-stat"><div class="l">24h High</div><div class="v num" id="stHigh">—</div></div>
+            <div class="mkt-stat"><div class="l">24h Low</div><div class="v num" id="stLow">—</div></div>
+            <div class="mkt-stat"><div class="l">24h Volume</div><div class="v num" id="stVol">—</div></div>
+            <div class="mkt-stat"><div class="l">24h Change</div><div class="v num" id="stChg">—</div></div>
+          </div>
+        </div>
+
+        <!-- RIGHT: trade panel -->
+        <div class="glass" style="padding:16px">
+          <div class="seg" style="margin-bottom:12px" id="modeSeg">
+            <button class="active" data-m="futures">Futures</button>
+            <button data-m="sixty">60 Seconds</button>
+          </div>
+          <div class="ls-toggle" style="margin-bottom:12px" id="lsToggle">
+            <button class="ls-long active" data-side="long">Long / Buy</button>
+            <button class="ls-short" data-side="short">Short / Sell</button>
+          </div>
+          <div class="seg" style="margin-bottom:14px" id="orderSeg">
+            <button class="active" data-o="market">Market</button>
+            <button data-o="limit">Limit</button>
+          </div>
+
+          <div id="limitWrap" style="display:none">
+            <label>Limit Price</label>
+            <input id="limitPrice" type="number" placeholder="0.00" />
+          </div>
+
+          <div id="levWrap">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <label style="margin:12px 0 6px">Leverage</label>
+              <span class="lev-display" id="levVal">20x</span>
+            </div>
+            <input type="range" id="lev" min="1" max="125" value="20" style="width:100%" />
+          </div>
+
+          <label>Capital (USDT)</label>
+          <input id="capital" type="number" value="50" min="1" />
+          <div class="pct-grid" id="pctGrid">${[25,50,75,100].map(p=>`<button data-p="${p}">${p}%</button>`).join("")}</div>
+
+          <div class="field-row" style="margin-top:6px">
+            <div style="flex:1"><label>Stop Loss %</label><input id="sl" type="number" value="3" min="0" step="0.1" /></div>
+            <div style="flex:1"><label>Take Profit %</label><input id="tp" type="number" value="5" min="0" step="0.1" /></div>
+          </div>
+
+          <div class="summary">
+            <div class="row"><span class="k">Entry Price</span><span class="num" id="sEntry">—</span></div>
+            <div class="row"><span class="k">Trade Amount</span><span class="num" id="sAmount">—</span></div>
+            <div class="row"><span class="k">Potential Profit</span><span class="num up" id="sProfit">—</span></div>
+            <div class="row"><span class="k">Potential Loss</span><span class="num down" id="sLoss">—</span></div>
+          </div>
+
+          <button class="btn-action btn-long" id="actionBtn">Open Long</button>
+        </div>
+      </div>
+
+      <!-- BOTTOM: positions -->
+      <div style="margin-top:18px">
+        <div class="pos-tabs" id="posTabs">
+          <button class="pos-tab active" data-p="positions">Positions</button>
+          <button class="pos-tab" data-p="history">History</button>
+          <button class="pos-tab" data-p="sixty">60s Trades</button>
+        </div>
+        <div id="posContent"><div class="muted" style="padding:14px">Loading…</div></div>
+      </div>`;
+
+    // ---------- chart ----------
+    const chart = new CandleChart(document.getElementById("chart"), {height:380});
+    function loadChart(){
+      const m=bySym[sym];
+      chart.setData(genCandles(m.price||m.ref||100, TIMEFRAME_CANDLES[tf], TIMEFRAME_VOL[tf]));
+    }
+
+    function refreshHead(){
+      const m=bySym[sym];
+      const up=m.change>=0;
+      document.getElementById("bigPrice").textContent=fmtP(m);
+      const chg=document.getElementById("chgLine");
+      chg.textContent=`${up?'▲':'▼'} ${up?'+':''}${m.change.toFixed(2)}% (24h)`;
+      chg.className="num "+(up?"up":"down");
+      // stats
+      const hi=m.price*(1+Math.abs(m.change)/100*0.6+0.008), lo=m.price*(1-Math.abs(m.change)/100*0.6-0.008);
+      document.getElementById("stHigh").textContent=fmtP({...m,price:hi});
+      document.getElementById("stLow").textContent=fmtP({...m,price:lo});
+      document.getElementById("stVol").textContent=m.vol?("$"+fmtNum(m.vol,0)):"—";
+      const sc=document.getElementById("stChg");
+      sc.textContent=`${up?'+':''}${m.change.toFixed(2)}%`; sc.className="v num "+(up?"up":"down");
+      updateSummary();
+    }
+
+    // ---------- summary ----------
+    // Algorithm:
+    //   Trade Amount = Capital x Leverage
+    //   Profit       = Trade Amount x (TP% / 100)
+    //   Loss         = Trade Amount x (SL% / 100)
+    function updateSummary(){
+      const m=bySym[sym];
+      const cap=Number(document.getElementById("capital").value)||0;
+      // Leverage applies in BOTH futures and 60s mode now (user controls it).
+      const lev=leverage;
+      const tradeAmount=cap*lev;
+      const entry = orderType==="limit" && Number(document.getElementById("limitPrice").value)>0
+        ? Number(document.getElementById("limitPrice").value) : m.price;
+      const tpPct=Number(document.getElementById("tp").value)||0;
+      const slPct=Number(document.getElementById("sl").value)||0;
+
+      // Same algorithm everywhere:
+      //   Trade Amount = Capital x Leverage
+      //   Profit = Trade Amount x (TP% / 100)
+      //   Loss   = Trade Amount x (SL% / 100)
+      let profit=tradeAmount*(tpPct/100);
+      let loss=tradeAmount*(slPct/100);
+      if(loss>cap) loss=cap; // loss capped at capital
+
+      document.getElementById("sEntry").textContent=fmtP({...m,price:entry});
+      document.getElementById("sAmount").textContent="$"+fmtNum(tradeAmount,2);
+      document.getElementById("sProfit").textContent="+$"+fmtNum(profit,2);
+      document.getElementById("sLoss").textContent="-$"+fmtNum(loss,2);
+    }
+
+    // ---------- interactions ----------
+    document.getElementById("symSel").onchange=(e)=>{sym=e.target.value;loadChart();refreshHead();};
+    // reflect the preselected symbol (from Markets) in the dropdown
+    document.getElementById("symSel").value = sym;
+    document.getElementById("tfBar").addEventListener("click",(e)=>{
+      const t=e.target.dataset.tf; if(!t)return; tf=t;
+      document.querySelectorAll("#tfBar .tf").forEach(b=>b.classList.toggle("active",b.dataset.tf===t));
+      loadChart();
+    });
+    document.getElementById("modeSeg").addEventListener("click",(e)=>{
+      const m=e.target.dataset.m; if(!m)return; tradeMode=m;
+      document.querySelectorAll("#modeSeg button").forEach(b=>b.classList.toggle("active",b.dataset.m===m));
+      // Keep Capital, Leverage, SL and TP available in BOTH modes.
+      // 60s trades always enter at market price, so hide only the Market/Limit tabs.
+      document.getElementById("levWrap").style.display = "block";
+      document.getElementById("orderSeg").style.display = m==="sixty"?"none":"flex";
+      if(m==="sixty"){ orderType="market"; document.getElementById("limitWrap").style.display="none"; }
+      updateSummary();
+    });
+    document.getElementById("lsToggle").addEventListener("click",(e)=>{
+      const s=e.target.dataset.side; if(!s)return; side=s;
+      document.querySelector(".ls-long").classList.toggle("active",s==="long");
+      document.querySelector(".ls-short").classList.toggle("active",s==="short");
+      const btn=document.getElementById("actionBtn");
+      btn.textContent = "Open "+(s==="long"?"Long":"Short");
+      btn.className="btn-action "+(s==="long"?"btn-long":"btn-short");
+    });
+    document.getElementById("orderSeg").addEventListener("click",(e)=>{
+      const o=e.target.dataset.o; if(!o)return; orderType=o;
+      document.querySelectorAll("#orderSeg button").forEach(b=>b.classList.toggle("active",b.dataset.o===o));
+      document.getElementById("limitWrap").style.display=o==="limit"?"block":"none";
+      updateSummary();
+    });
+    document.getElementById("lev").oninput=(e)=>{leverage=Number(e.target.value);document.getElementById("levVal").textContent=leverage+"x";updateSummary();};
+    document.getElementById("pctGrid").addEventListener("click",(e)=>{
+      const p=e.target.dataset.p; if(!p)return;
+      document.getElementById("capital").value=(avail*p/100).toFixed(2);
+      document.querySelectorAll("#pctGrid button").forEach(b=>b.classList.toggle("active",b.dataset.p===p));
+      updateSummary();
+    });
+    ["capital","tp","sl","limitPrice"].forEach(id=>document.getElementById(id).addEventListener("input",updateSummary));
+
+    // ---------- open position ----------
+    let tradeLocked=false; // prevents opening another trade during a 60s countdown
+    document.getElementById("actionBtn").onclick=async(e)=>{
+      const cap=Number(document.getElementById("capital").value);
+      if(!(cap>0))return toast("Enter capital","error");
+      if(cap>avail)return toast("Insufficient balance","error");
+      const entry = orderType==="limit" && Number(document.getElementById("limitPrice").value)>0
+        ? Number(document.getElementById("limitPrice").value) : priceOf(sym);
+      const tpPct=Number(document.getElementById("tp").value)||0;
+      const slPct=Number(document.getElementById("sl").value)||0;
+
+      // ===== 60-SECOND FLOW (only this mode is intercepted) =====
+      if(tradeMode==="sixty"){
+        if(tradeLocked) return toast("Finish the current 60s trade first","error");
+        e.target.disabled=true;
+        // Use ALL the settings the user chose: capital, leverage, SL and TP.
+        const r=await api("open_trade",{asset:labelOf(sym),direction:side,entry_price:entry,amount:cap,leverage:leverage,tp_percent:tpPct,sl_percent:slPct});
+        e.target.disabled=false;
+        if(!r.ok){ toast(r.message||"Failed","error"); return; }
+        avail-=cap;
+        run60Trade({tradeId:r.trade_id, symbol:sym, label:labelOf(sym), direction:side, amount:cap, entry});
+        return;
+      }
+
+      // ===== normal futures flow (unchanged) =====
+      e.target.disabled=true;
+      const r=await api("open_trade",{asset:labelOf(sym),direction:side,entry_price:entry,amount:cap,leverage:leverage,tp_percent:tpPct,sl_percent:slPct});
+      e.target.disabled=false;
+      if(r.ok){
+        toast("Position opened","success");
+        avail-=cap; loadPositions(activeTab);
+      } else toast(r.message||"Failed","error");
+    };
+
+    // ============================================================
+    //  60-SECOND TRADE WORKFLOW  (uses shared assets/sixty.js)
+    // ============================================================
+    // run60Trade delegates to the shared startSixtySecondTrade helper,
+    // which handles the countdown modal, live price, settlement and result.
+    function run60Trade(t){
+      tradeLocked=true;
+      document.getElementById("actionBtn").disabled=true;
+      const m=bySym[t.symbol];
+      startSixtySecondTrade({
+        symbol:t.symbol, label:t.label, direction:t.direction,
+        amount:t.amount, entry:t.entry,
+        meta:{ color:m.color, cls:m.cls, symbol:m.symbol },
+        preOpened:true, tradeId:t.tradeId,
+        onFinish:()=>{ tradeLocked=false; document.getElementById("actionBtn").disabled=false; loadPositions(activeTab); }
+      });
+    }
+
+    // ---------- positions / history ----------
+    let activeTab="positions";
+    document.getElementById("posTabs").addEventListener("click",(e)=>{
+      const p=e.target.dataset.p; if(!p)return; activeTab=p;
+      document.querySelectorAll("#posTabs .pos-tab").forEach(b=>b.classList.toggle("active",b.dataset.p===p));
+      loadPositions(p);
+    });
+
+    async function loadPositions(tab){
+      const box=document.getElementById("posContent");
+      box.innerHTML=`<div class="muted" style="padding:14px">Loading…</div>`;
+      const r=await api("get_trades");
+      let trades=r.trades||[];
+      if(tab==="positions") trades=trades.filter(t=>t.status==="open");
+      else if(tab==="history") trades=trades.filter(t=>t.status==="closed");
+      else if(tab==="sixty") trades=trades.filter(t=>{
+        // 60s trades close within ~65s of opening (duration-based, no schema change)
+        if(t.status!=="closed"||!t.closed_at) return false;
+        const dur=(new Date(t.closed_at.replace(" ","T"))-new Date(t.created_at.replace(" ","T")))/1000;
+        return dur>=0 && dur<=65;
+      });
+
+      if(!trades.length){ box.innerHTML=`<div class="card muted" style="text-align:center;padding:26px">No ${tab==='sixty'?'60s trades':tab} yet.</div>`; return; }
+
+      box.innerHTML=`<div class="pos-grid">${trades.map(t=>{
+        const base=t.asset.split("/")[0].replace("USDT","");
+        const key=Object.keys(bySym).find(k=>k===base+"USDT"||k===base||labelOf(k)===t.asset)||sym;
+        const isOpen=t.status==="open";
+        const cur=isOpen?(priceOf(key)||Number(t.entry_price)):Number(t.exit_price);
+        let pnl=Number(t.profit_loss);
+        if(isOpen){
+          // live preview using the TP/SL % algorithm
+          let mv=(cur-t.entry_price)/t.entry_price; if(t.direction==="short")mv=-mv;
+          const tradeAmt=Number(t.investment_amount)*Number(t.leverage);
+          if(mv>=0) pnl = Number(t.tp_percent)>0 ? tradeAmt*(Number(t.tp_percent)/100) : tradeAmt*mv;
+          else      pnl = Number(t.sl_percent)>0 ? -(tradeAmt*(Number(t.sl_percent)/100)) : tradeAmt*mv;
+          if(pnl < -Number(t.investment_amount)) pnl=-Number(t.investment_amount);
+        }
+        const up=pnl>=0;
+        return `<div class="pos-card">
+          <div class="top">
+            <div><b>${t.asset}</b> <span class="pill ${t.direction==='long'?'approved':'rejected'}" style="font-size:10px">${t.direction==='long'?'LONG':'SHORT'} ${t.leverage}x</span></div>
+            <span class="pill ${isOpen?'open':(t.result==='win'?'win':'loss')}">${isOpen?'OPEN':t.result}</span>
+          </div>
+          <div class="grid2">
+            <div><span class="k">Entry</span><br><span class="num">$${fmtNum(t.entry_price,4)}</span></div>
+            <div><span class="k">Current</span><br><span class="num">$${fmtNum(cur,4)}</span></div>
+            <div><span class="k">Amount</span><br><span class="num">$${fmtNum(t.investment_amount,2)}</span></div>
+            <div><span class="k">P/L</span><br><span class="num ${up?'up':'down'}" style="font-weight:800">${up?'+':''}$${fmtNum(Math.abs(pnl),2)}</span></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px">
+            <span class="muted" style="font-size:11px">${timeAgo(t.created_at)}</span>
+            ${isOpen?`<button class="btn sm red" onclick="closeTrade(${t.id},${cur})">Close</button>`:''}
+          </div>
+        </div>`;
+      }).join("")}</div>`;
+    }
+
+    window.closeTrade=async(id,price)=>{
+      const r=await api("close_trade",{trade_id:id,exit_price:price});
+      if(r.ok){toast(`Closed (P/L ${money(r.profit_loss)})`,r.profit_loss>=0?"success":"info");avail+=0;loadPositions(activeTab);}
+      else toast(r.message||"Failed","error");
+    };
+
+    // ---------- init + live loop ----------
+    loadChart(); refreshHead(); loadPositions("positions");
+    // live tick every 2s: nudge price, update chart candle + head
+    setInterval(()=>{
+      const m=bySym[sym];
+      m.price=m.price*(1+(Math.random()-0.5)*0.0015);
+      chart.tick(m.price);
+      document.getElementById("bigPrice").textContent=fmtP(m);
+    },2000);
+    // full data refresh every 25s (real crypto prices)
+    setInterval(async()=>{
+      const fresh=await fetchAllInstruments(instruments);
+      fresh.forEach(f=>{if(bySym[f.symbol])bySym[f.symbol].price=f.price,bySym[f.symbol].change=f.change,bySym[f.symbol].vol=f.vol;});
+      refreshHead();
+    },25000);
+  })();
+  </script>
+</body>
+</html>

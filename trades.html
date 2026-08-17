@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trade History · CryptoVault</title>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <script src="assets/app.js"></script>
+  <script src="assets/layout.js"></script>
+  <script>
+  (async function(){
+    const page = await renderLayout("trades"); if(!page) return;
+    const [r, market] = await Promise.all([api("get_trades"), fetchMarket()]);
+    const trades = r.trades || [];
+    const priceOf = (s)=> (market.find(m=>m.symbol===s)||{}).price||0;
+    page.innerHTML = `<h1 style="margin-bottom:18px">Trade History</h1>
+      <div class="card"><div class="table-wrap"><table>
+        <thead><tr><th>Pair</th><th>Side</th><th>Entry</th><th>Exit / Current</th><th>Amount</th><th>Lev</th><th>P/L</th><th>Status</th><th></th></tr></thead>
+        <tbody>${trades.length? trades.map(t=>{
+          const sym=t.asset.split("/")[0];
+          const isOpen=t.status==="open";
+          const cur=isOpen?(priceOf(sym)||Number(t.entry_price)):Number(t.exit_price);
+          let pnl=Number(t.profit_loss);
+          if(isOpen){let mv=(cur-t.entry_price)/t.entry_price;if(t.direction==="short")mv=-mv;const ta=Number(t.investment_amount)*Number(t.leverage);if(mv>=0)pnl=Number(t.tp_percent)>0?ta*(Number(t.tp_percent)/100):ta*mv;else pnl=Number(t.sl_percent)>0?-(ta*(Number(t.sl_percent)/100)):ta*mv;if(pnl<-Number(t.investment_amount))pnl=-Number(t.investment_amount);}
+          return `<tr><td class="num"><b>${t.asset}</b></td>
+            <td class="${t.direction==='long'?'up':'down'}">${t.direction==='long'?'Buy':'Sell'}</td>
+            <td class="num">${money(t.entry_price)}</td><td class="num">${money(cur)}</td>
+            <td class="num">${fmtNum(t.investment_amount)}</td><td class="num">${t.leverage}x</td>
+            <td class="num ${pnl>=0?'up':'down'}">${pnl>=0?'+':''}${money(pnl).replace('$','')} $</td>
+            <td><span class="pill ${isOpen?'open':(t.result==='win'?'win':'loss')}">${isOpen?'open':t.result}</span></td>
+            <td>${isOpen?`<button class="btn sm red" onclick="closeTrade(${t.id},${cur})">Close</button>`:''}</td></tr>`;
+        }).join("") : `<tr><td colspan="9" class="muted">No trades yet.</td></tr>`}</tbody>
+      </table></div></div>`;
+    window.closeTrade=async(id,price)=>{
+      const r=await api("close_trade",{trade_id:id,exit_price:price});
+      if(r.ok){toast(`Closed (P/L ${money(r.profit_loss)})`,r.profit_loss>=0?"success":"info");setTimeout(()=>location.reload(),700);}
+      else toast(r.message||"Failed","error");
+    };
+  })();
+  </script>
+</body>
+</html>

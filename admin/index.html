@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Login · CryptoVault</title>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/style.css" />
+  <style>
+    .admin-badge{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:1px;
+      color:var(--yellow);background:rgba(252,213,53,.1);border:1px solid rgba(252,213,53,.3);
+      padding:5px 12px;border-radius:999px;text-transform:uppercase;margin-bottom:14px}
+  </style>
+</head>
+<body>
+  <div class="auth-wrap">
+    <div class="card auth-card lift">
+      <div style="text-align:center">
+        <span class="admin-badge">🔒 Admin Area</span>
+      </div>
+      <div class="brand"><div class="logo">CV</div><h2 style="background:linear-gradient(135deg,var(--yellow),var(--green));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent">Admin Panel</h2></div>
+      <p class="muted" style="text-align:center;margin-bottom:20px">Restricted access · administrators only</p>
+      <label>Email</label>
+      <input id="email" type="email" placeholder="Login" />
+      <label>Password</label>
+      <input id="password" type="password" placeholder="Password" />
+      <button class="btn block" id="loginBtn" style="margin-top:20px">Sign In to Admin</button>
+      <p class="muted" style="text-align:center;margin-top:16px;font-size:12.5px">
+        <a href="../login.html" style="color:var(--muted)">← Back to main site</a>
+      </p>
+    </div>
+  </div>
+
+  <script src="admin.js"></script>
+  <script>
+    if (isAdminLoggedIn()) location.href = "panel.html";
+    const btn = document.getElementById("loginBtn");
+    async function doLogin(){
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+      if(!email || !password) return toast("Enter email and password","error");
+      btn.disabled = true; btn.textContent = "Signing in…";
+      const r = await api("login", { email, password });
+      btn.disabled = false; btn.textContent = "Sign In to Admin";
+      if(!r.ok){ toast(r.message || "Login failed","error"); return; }
+      // Only administrators may enter this area.
+      if(r.user.role !== "admin"){
+        toast("This account is not an administrator.","error");
+        return;
+      }
+      setAdminSession(r.token, r.user);
+      toast("Welcome, admin","success");
+      setTimeout(()=> location.href = "panel.html", 500);
+    }
+    btn.onclick = doLogin;
+    document.getElementById("password").addEventListener("keydown",(e)=>{ if(e.key==="Enter") doLogin(); });
+  </script>
+</body>
+</html>

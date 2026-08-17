@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Transactions · CryptoVault</title>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <script src="assets/app.js"></script>
+  <script src="assets/layout.js"></script>
+  <script>
+  (async function(){
+    const page = await renderLayout("history"); if(!page) return;
+    const r = await api("get_ledger");
+    const tx = r.ledger || [];
+    page.innerHTML = `<h1 style="margin-bottom:18px">Transaction History</h1>
+      <div class="card"><div class="table-wrap"><table>
+        <thead><tr><th>ID</th><th>Type</th><th>Amount</th><th>Status</th><th>Note</th><th>Date</th></tr></thead>
+        <tbody>${tx.length? tx.map(t=>`<tr>
+          <td class="muted">#${t.id}</td>
+          <td style="text-transform:capitalize">${t.type}</td>
+          <td class="num">${fmtNum(t.amount)} USDT</td>
+          <td><span class="pill ${t.status}">${t.status}</span></td>
+          <td class="muted">${t.note||'—'}</td>
+          <td class="num muted">${t.created_at}</td></tr>`).join("")
+          : `<tr><td colspan="6" class="muted">No transactions yet.</td></tr>`}</tbody>
+      </table></div></div>`;
+  })();
+  </script>
+</body>
+</html>

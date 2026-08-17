@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KYC · CryptoVault</title>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <script src="assets/app.js"></script>
+  <script src="assets/layout.js"></script>
+  <script>
+  (async function(){
+    const page = await renderLayout("kyc"); if(!page) return;
+    const me = await api("me");
+    const status = me.ok ? me.user.kyc_status : "not_submitted";
+
+    if (status==="pending" || status==="approved") {
+      const c = status==="approved"?"var(--green)":"#f5b84d";
+      page.innerHTML = `<h1 style="margin-bottom:18px">KYC Verification</h1>
+        <div class="card" style="max-width:520px;text-align:center">
+          <div style="color:${c};font-size:18px;font-weight:800;margin-bottom:8px">${status==="approved"?"✓ Verified":"⏳ Pending Review"}</div>
+          <p class="muted">${status==="approved"?"Your identity has been verified.":"Your documents are under review."}</p>
+        </div>`;
+      return;
+    }
+
+    page.innerHTML = `<h1 style="margin-bottom:6px">KYC Verification</h1>
+      <p class="muted" style="margin-bottom:18px">Upload a clear image of your ID document for review.</p>
+      <div class="card" style="max-width:560px">
+        <label>Country</label>
+        <select id="country">${["Afghanistan","Germany","USA","UK","UAE","Turkey","India","Iran","Other"].map(c=>`<option>${c}</option>`).join("")}</select>
+        <label>Document type</label>
+        <select id="doc"><option>Passport</option><option>ID Card</option><option>Driver's License</option></select>
+        <label>Front image</label>
+        <input type="file" id="front" accept="image/*" />
+        <div id="frontPrev"></div>
+        <label>Back image (for ID/License)</label>
+        <input type="file" id="back" accept="image/*" />
+        <div id="backPrev"></div>
+        <button class="btn block" style="margin-top:20px" id="submitBtn">Submit KYC</button>
+      </div>`;
+
+    let frontData="", backData="";
+    const read=(input,prevId,setter)=>{
+      const f=input.files[0]; if(!f)return;
+      if(!f.type.startsWith("image/"))return toast("Please upload an image","error");
+      const r=new FileReader();
+      r.onload=()=>{ setter(String(r.result)); document.getElementById(prevId).innerHTML=`<img src="${r.result}" style="max-height:140px;border-radius:10px;margin-top:8px;border:1px solid var(--border)"/>`; };
+      r.readAsDataURL(f);
+    };
+    document.getElementById("front").onchange=(e)=>read(e.target,"frontPrev",(v)=>frontData=v);
+    document.getElementById("back").onchange=(e)=>read(e.target,"backPrev",(v)=>backData=v);
+
+    document.getElementById("submitBtn").onclick=async(e)=>{
+      if(!frontData)return toast("Upload the front image","error");
+      e.target.disabled=true;
+      const r=await api("submit_kyc",{country:document.getElementById("country").value,doc_type:document.getElementById("doc").value,front_file:frontData,back_file:backData});
+      e.target.disabled=false;
+      if(r.ok){toast("KYC submitted","success");setTimeout(()=>location.reload(),800);}
+      else toast(r.message||"Failed","error");
+    };
+  })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Deposit · CryptoVault</title>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <script src="assets/app.js"></script>
+  <script src="assets/layout.js"></script>
+  <script>
+  (async function(){
+    const page = await renderLayout("deposit"); if(!page) return;
+    const w = await api("get_wallet");
+    const addrs = (w.ok && w.deposit_addresses) || {TRC20:"—",ERC20:"—",BEP20:"—"};
+    page.innerHTML = `
+      <h1 style="margin-bottom:6px">Deposit</h1>
+      <p class="muted" style="margin-bottom:18px">Submit a practice deposit. An admin reviews and credits your virtual balance.</p>
+      <div class="card" style="max-width:520px">
+        <label>Network</label>
+        <select id="network">${Object.keys(addrs).map(n=>`<option>${n}</option>`).join("")}</select>
+        <label>Deposit address (demo)</label>
+        <code id="addr" style="display:block;background:var(--bg);padding:12px;border-radius:10px;border:1px solid var(--border);word-break:break-all;font-size:12px"></code>
+        <button class="btn ghost sm" style="margin-top:8px" id="copyBtn">Copy address</button>
+        <label>Amount (USDT)</label>
+        <input id="amount" type="number" value="100" min="1" />
+        <button class="btn block" style="margin-top:20px" id="submitBtn">Submit Deposit Request</button>
+      </div>`;
+    const netSel = document.getElementById("network");
+    const addrEl = document.getElementById("addr");
+    const showAddr = () => addrEl.textContent = addrs[netSel.value] || "—";
+    netSel.onchange = showAddr; showAddr();
+    document.getElementById("copyBtn").onclick = () => { navigator.clipboard.writeText(addrEl.textContent); toast("Address copied","success"); };
+    document.getElementById("submitBtn").onclick = async (e) => {
+      const amount = Number(document.getElementById("amount").value);
+      if (!(amount>0)) return toast("Enter a valid amount","error");
+      e.target.disabled=true;
+      const r = await api("create_recharge", { amount, network: netSel.value });
+      e.target.disabled=false;
+      if (r.ok){ toast("Deposit request submitted","success"); setTimeout(()=>location.href="history.html",800);}
+      else toast(r.message||"Failed","error");
+    };
+  })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Referral · CryptoVault</title>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <script src="assets/app.js"></script>
+  <script src="assets/layout.js"></script>
+  <script>
+  (async function(){
+    const page = await renderLayout("referral"); if(!page) return;
+    const me = await api("me");
+    const u = me.ok ? me.user : getUser();
+    page.innerHTML = `<h1 style="margin-bottom:18px">Referral & Transfer</h1>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
+        <div class="card">
+          <h3>Your Referral Code</h3>
+          <div style="display:flex;gap:8px;align-items:center">
+            <code style="flex:1;background:var(--bg);padding:12px;border-radius:10px;border:1px solid var(--border);font-size:16px;font-weight:800;color:var(--yellow)">${u.referral_code||'—'}</code>
+            <button class="btn sm" onclick="navigator.clipboard.writeText('${u.referral_code||''}');toast('Copied','success')">Copy</button>
+          </div>
+          <p class="muted" style="font-size:13px;margin-top:12px">Share this code. New users can enter it at registration.</p>
+        </div>
+        <div class="card">
+          <h3>Internal Transfer</h3>
+          <p class="muted" style="font-size:12px;margin-bottom:8px">Your UID: <b>${u.uid||'—'}</b></p>
+          <label>Recipient UID</label>
+          <input id="toUid" placeholder="Enter recipient UID" />
+          <label>Amount (USDT)</label>
+          <input id="amount" type="number" value="10" min="1" />
+          <button class="btn block" style="margin-top:16px" id="transferBtn">Send Transfer</button>
+        </div>
+      </div>`;
+    document.getElementById("transferBtn").onclick=async(e)=>{
+      const to_uid=document.getElementById("toUid").value.trim();
+      const amount=Number(document.getElementById("amount").value);
+      if(!to_uid||!(amount>0))return toast("Enter UID and amount","error");
+      e.target.disabled=true;
+      const r=await api("internal_transfer",{to_uid,amount});
+      e.target.disabled=false;
+      if(r.ok){toast("Transfer completed","success");document.getElementById("toUid").value="";}
+      else toast(r.message||"Failed","error");
+    };
+  })();
+  </script>
+</body>
+</html>

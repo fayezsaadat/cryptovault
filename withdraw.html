@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Withdraw · CryptoVault</title>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <script src="assets/app.js"></script>
+  <script src="assets/layout.js"></script>
+  <script>
+  (async function(){
+    const page = await renderLayout("withdraw"); if(!page) return;
+    const w = await api("get_wallet");
+    const avail = w.ok ? Number(w.wallet.available) : 0;
+    const addrs = (w.ok && w.deposit_addresses) || {TRC20:1,ERC20:1,BEP20:1};
+    page.innerHTML = `
+      <h1 style="margin-bottom:6px">Withdraw</h1>
+      <p class="muted" style="margin-bottom:18px">Available: <b class="up">${money(avail)}</b> practice USDT</p>
+      <div class="card" style="max-width:520px">
+        <label>Network</label>
+        <select id="network">${Object.keys(addrs).map(n=>`<option>${n}</option>`).join("")}</select>
+        <label>Destination address</label>
+        <input id="address" placeholder="Wallet address" />
+        <label>Amount (USDT)</label>
+        <input id="amount" type="number" value="50" min="1" max="${avail}" />
+        <button class="btn block" style="margin-top:20px" id="submitBtn">Submit Withdrawal</button>
+        <p class="muted" style="font-size:12px;margin-top:12px">Funds are frozen until an admin approves the request.</p>
+      </div>`;
+    document.getElementById("submitBtn").onclick = async (e) => {
+      const amount = Number(document.getElementById("amount").value);
+      const address = document.getElementById("address").value.trim();
+      if (!(amount>0) || !address) return toast("Enter amount and address","error");
+      if (amount>avail) return toast("Insufficient balance","error");
+      e.target.disabled=true;
+      const r = await api("create_withdraw", { amount, address, network: document.getElementById("network").value });
+      e.target.disabled=false;
+      if (r.ok){ toast("Withdrawal submitted","success"); setTimeout(()=>location.href="history.html",800);}
+      else toast(r.message||"Failed","error");
+    };
+  })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wallet · CryptoVault</title>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <script src="assets/app.js"></script>
+  <script src="assets/layout.js"></script>
+  <script>
+  (async function(){
+    const page = await renderLayout("wallet"); if(!page) return;
+    const [w, market] = await Promise.all([api("get_wallet"), fetchMarket()]);
+    const avail = w.ok ? Number(w.wallet.available) : 0;
+    const frozen = w.ok ? Number(w.wallet.frozen) : 0;
+    const priceOf = (s)=> (market.find(m=>m.symbol===s)||{}).price||0;
+    page.innerHTML = `<h1 style="margin-bottom:18px">Wallet</h1>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:16px">
+        <div class="card stat"><div class="ico">${ICONS.wallet}</div><div><div class="label">Available</div><div class="value up">${money(avail)}</div></div></div>
+        <div class="card stat"><div class="ico">${ICONS.wallet}</div><div><div class="label">Frozen</div><div class="value">${money(frozen)}</div></div></div>
+        <div class="card stat"><div class="ico">${ICONS.wallet}</div><div><div class="label">Total</div><div class="value">${money(avail+frozen)}</div></div></div>
+      </div>
+      <div class="card">
+        <h3>Assets</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Asset</th><th>Balance</th><th>Value (USD)</th><th>Actions</th></tr></thead>
+          <tbody>
+            <tr><td><b>USDT</b> <span class="muted">Tether</span></td><td class="num">${fmtNum(avail,2)}</td><td class="num">${money(avail)}</td>
+              <td><div style="display:flex;gap:6px"><a class="btn sm green" href="deposit.html">Deposit</a><a class="btn sm red" href="withdraw.html">Withdraw</a><a class="btn sm ghost" href="referral.html">Transfer</a></div></td></tr>
+            ${["BTC","ETH","BNB","SOL"].map(s=>`<tr><td><b>${s}</b></td><td class="num">0.0000</td><td class="num">${money(0)}</td>
+              <td><div style="display:flex;gap:6px"><a class="btn sm green" href="deposit.html">Deposit</a><a class="btn sm red" href="withdraw.html">Withdraw</a></div></td></tr>`).join("")}
+          </tbody>
+        </table></div>
+      </div>`;
+  })();
+  </script>
+</body>
+</html>

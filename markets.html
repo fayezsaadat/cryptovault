@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Markets · CryptoVault</title>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <script src="assets/app.js"></script>
+  <script src="assets/instruments.js"></script>
+  <script src="assets/sixty.js"></script>
+  <script src="assets/layout.js"></script>
+  <script>
+  (async function(){
+    const page = await renderLayout("markets"); if(!page) return;
+    const searchIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>';
+
+    page.innerHTML = `
+      <div class="sec-title">Markets</div>
+      <div class="sec-sub">Multi-asset markets across Crypto, Forex, Commodities, Stocks and Indices. Crypto is live; other classes use realistic demo data.</div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px">
+        <div class="tabs" id="modeTabs">
+          <button class="tab active" data-t="spot">Spot</button>
+          <button class="tab" data-t="futures">Futures</button>
+        </div>
+        <div class="search"><span>${searchIcon}</span><input id="search" placeholder="Search 130+ instruments…" /></div>
+      </div>
+
+      <div class="tabs" id="classTabs" style="margin-bottom:14px;overflow-x:auto;max-width:100%"></div>
+      <div class="chips" id="subChips" style="margin-bottom:16px"></div>
+
+      <div class="card" style="padding:0">
+        <div class="table-wrap"><table>
+          <thead><tr>
+            <th style="width:40px">#</th><th>Instrument</th><th>Price</th><th>24h %</th>
+            <th class="cv-hide-sm">Chart</th>
+            <th class="cv-hide-sm">24h Volume</th>
+            <th class="cv-hide-sm" id="levCol" style="display:none">Max Lev</th><th></th>
+          </tr></thead>
+          <tbody id="mBody"><tr><td colspan="8" class="muted" style="padding:20px">Loading markets…</td></tr></tbody>
+        </table></div>
+      </div>
+      <div class="muted" style="font-size:11px;margin-top:10px" id="statusLine"></div>`;
+
+    let all = [];               // full instrument list w/ prices
+    let mode = "spot";          // spot | futures
+    let cls = "crypto";         // asset class
+    let sub = "all";            // sub-filter (crypto only: popular/gainers/losers/new)
+    let query = "";
+    const sparks = {};          // cache sparkline series per symbol so they don't jump each refresh
+
+    // class tabs
+    document.getElementById("classTabs").innerHTML = INSTRUMENT_CLASSES
+      .map(c=>`<button class="tab ${c.id==='crypto'?'active':''}" data-c="${c.id}">${c.label}</button>`).join("");
+
+    function buildSubChips(){
+      const chips = cls==="crypto"
+        ? [["all","All"],["gainers","Gainers"],["losers","Losers"]]
+        : [["all","All"],["gainers","Gainers"],["losers","Losers"]];
+      document.getElementById("subChips").innerHTML = chips
+        .map(([id,l])=>`<button class="chip ${id===sub?'active':''}" data-s="${id}">${l}</button>`).join("");
+    }
+    buildSubChips();
+
+    function iconFor(inst){
+      const initials = inst.cls==="forex" ? inst.symbol.slice(0,2) : inst.symbol[0];
+      return `<span class="coin-ico" style="background:${inst.color||'#5B8CFF'};color:#000">${initials}</span>`;
+    }
+    function priceDigits(inst){ return inst.digits || (inst.price>100?2:inst.price>1?4:8); }
+    function fmtPrice(inst){
+      const d = priceDigits(inst);
+      const p = Number(inst.price).toLocaleString("en-US",{minimumFractionDigits:Math.min(d,2),maximumFractionDigits:d});
+      return inst.cls==="crypto"||inst.cls==="stocks"||inst.cls==="indices"||inst.cls==="commodities" ? "$"+p : p;
+    }
+
+    function currentList(){
+      let list = all.filter(i=>i.cls===cls);
+      if (sub==="gainers") list = list.filter(i=>i.change>0).sort((a,b)=>b.change-a.change);
+      else if (sub==="losers") list = list.filter(i=>i.change<0).sort((a,b)=>a.change-b.change);
+      if (query) list = list.filter(i=>(i.name+i.symbol).toLowerCase().includes(query));
+      return list;
+    }
+
+    function render(){
+      const list = currentList();
+      const showLev = mode==="futures";
+      document.getElementById("levCol").style.display = showLev ? "" : "none";
+      const body = document.getElementById("mBody");
+      if(!list.length){ body.innerHTML=`<tr><td colspan="8" class="muted" style="padding:20px">No instruments match.</td></tr>`; return; }
+
+      body.innerHTML = list.map((m,i)=>{
+        if(!sparks[m.symbol]) sparks[m.symbol]=smoothSeries(m.price||m.ref||100,24,0.008);
+        const up=m.change>=0;
+        const lev = showLev ? `<td class="cv-hide-sm"><span class="pill open">${m.cls==='crypto'?'75x':m.cls==='forex'?'500x':m.cls==='indices'?'200x':'100x'}</span></td>` : "";
+        return `<tr>
+          <td class="muted">${i+1}</td>
+          <td><div class="coin-cell">${iconFor(m)}<div><b>${m.symbol}</b> <span class="muted" style="font-size:11px">${m.name!==m.symbol?m.name:''}</span>${m.live?' <span class="pill approved" style="font-size:9px;padding:1px 6px">LIVE</span>':''}</div></div></td>
+          <td class="num">${fmtPrice(m)}</td>
+          <td class="num ${up?'up':'down'}">${up?'+':''}${m.change.toFixed(2)}%</td>
+          <td class="cv-hide-sm">${sparklineSVG(sparks[m.symbol],up)}</td>
+          <td class="num muted cv-hide-sm">${m.vol?('$'+fmtNum(m.vol,0)):'—'}</td>
+          ${showLev?lev:''}
+          <td><a class="btn sm ${up?'green':'outline'}" href="trade.html?symbol=${encodeURIComponent(m.symbol)}">Trade</a></td>
+        </tr>`;
+      }).join("");
+      document.getElementById("statusLine").textContent =
+        `${list.length} instruments in ${INSTRUMENT_CLASSES.find(c=>c.id===cls).label} · live: crypto, forex, gold & silver · 60-second trades`;
+    }
+
+    // ---------- 60-second trade ticket (opens from any market row) ----------
+    let ticketBalance = 0;
+    (async()=>{ const w=await api("get_wallet"); ticketBalance = w.ok?Number(w.wallet.available):0; })();
+
+    window.openTradeTicket = (symbol)=>{
+      const m = all.find(x=>x.symbol===symbol); if(!m) return;
+      const label = m.cls==="crypto" ? m.symbol.replace("USDT","/USDT") : m.symbol;
+      const initials = m.cls==="forex" ? m.symbol.slice(0,2) : m.symbol[0];
+      const bg=document.createElement("div"); bg.className="cv60-overlay";
+      bg.innerHTML=`
+        <div class="cv60-modal" style="max-width:380px">
+          <div class="cv60-head">
+            <div class="cv60-asset"><span class="ic" style="background:${m.color||'#5B8CFF'}">${initials}</span>
+              <div><div style="font-weight:800">${label}</div><div class="muted" style="font-size:11px">60 Seconds · ${fmtPrice(m)}</div></div>
+            </div>
+            <button class="icon-btn" style="width:32px;height:32px" onclick="this.closest('.cv60-overlay').remove()">✕</button>
+          </div>
+          <label style="color:var(--muted);font-size:12px">Amount (USDT) · Balance $${fmtNum(ticketBalance,2)}</label>
+          <input id="tkAmt" type="number" value="50" min="1" style="margin-bottom:10px" />
+          <div class="pct-grid" style="margin-bottom:14px">
+            ${[25,50,75,100].map(p=>`<button type="button" onclick="document.getElementById('tkAmt').value=(${ticketBalance}*${p}/100).toFixed(2)">${p}%</button>`).join("")}
+          </div>
+          <div class="ls-toggle">
+            <button class="ls-long active" type="button" id="tkLong">Long / Buy</button>
+            <button class="ls-short" type="button" id="tkShort">Short / Sell</button>
+          </div>
+          <button class="btn-action btn-long" id="tkGo" style="margin-top:14px">Open Long</button>
+        </div>`;
+      document.body.appendChild(bg);
+      bg.addEventListener("click",(e)=>{ if(e.target===bg) bg.remove(); });
+
+      let dir="long";
+      const goBtn=bg.querySelector("#tkGo");
+      bg.querySelector("#tkLong").onclick=()=>{dir="long";bg.querySelector("#tkLong").classList.add("active");bg.querySelector("#tkShort").classList.remove("active");goBtn.textContent="Open Long";goBtn.className="btn-action btn-long";};
+      bg.querySelector("#tkShort").onclick=()=>{dir="short";bg.querySelector("#tkShort").classList.add("active");bg.querySelector("#tkLong").classList.remove("active");goBtn.textContent="Open Short";goBtn.className="btn-action btn-short";};
+      goBtn.onclick=async()=>{
+        const amount=Number(bg.querySelector("#tkAmt").value);
+        if(!(amount>0))return toast("Enter amount","error");
+        if(amount>ticketBalance)return toast("Insufficient balance","error");
+        bg.remove();
+        startSixtySecondTrade({
+          symbol:m.symbol, label, direction:dir, amount, entry:m.price,
+          meta:{ color:m.color, cls:m.cls, symbol:m.symbol },
+          onFinish:async()=>{ const w=await api("get_wallet"); ticketBalance=w.ok?Number(w.wallet.available):ticketBalance; }
+        });
+      };
+    };
+
+    async function load(){
+      all = await fetchAllInstruments(all.length?all:null);
+      render();
+    }
+
+    document.getElementById("modeTabs").addEventListener("click",(e)=>{
+      const t=e.target.dataset.t; if(!t)return; mode=t;
+      document.querySelectorAll("#modeTabs .tab").forEach(b=>b.classList.toggle("active",b.dataset.t===t));
+      render();
+    });
+    document.getElementById("classTabs").addEventListener("click",(e)=>{
+      const c=e.target.dataset.c; if(!c)return; cls=c; sub="all";
+      document.querySelectorAll("#classTabs .tab").forEach(b=>b.classList.toggle("active",b.dataset.c===c));
+      buildSubChips(); render();
+    });
+    document.getElementById("subChips").addEventListener("click",(e)=>{
+      const s=e.target.dataset.s; if(!s)return; sub=s;
+      document.querySelectorAll("#subChips .chip").forEach(b=>b.classList.toggle("active",b.dataset.s===s));
+      render();
+    });
+    document.getElementById("search").addEventListener("input",(e)=>{ query=e.target.value.trim().toLowerCase(); render(); });
+
+    await load();
+    setInterval(load, 20000); // refresh live prices
+  })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Convert · CryptoVault</title>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <script src="assets/app.js"></script>
+  <script src="assets/instruments.js"></script>
+  <script src="assets/layout.js"></script>
+  <script>
+  (async function(){
+    const page = await renderLayout("convert"); if(!page) return;
+    const instruments = await fetchAllInstruments();
+
+    // Build a price map in USD for every asset. USDT = 1.
+    const priceUSD = { USDT: 1 };
+    instruments.forEach(m=>{
+      if(m.symbol==="USDT") return;
+      // forex pairs like EUR/USD: 1 base = price quote-USD; approximate USD value of 1 unit
+      if(m.cls==="forex"){
+        const [b,q]=m.symbol.split("/");
+        // price is quote per base. value of 1 base in USD:
+        if(q==="USD") priceUSD[m.symbol]=m.price;          // e.g. EUR/USD -> EUR in USD
+        else priceUSD[m.symbol]=m.price;                    // approximate; kept for display
+      } else {
+        priceUSD[m.symbol]=m.price;                         // crypto/stocks/commodities/indices in USD
+      }
+    });
+
+    // options: USDT first, then all instruments grouped
+    const groups={crypto:"Crypto",forex:"Forex",commodities:"Commodities",stocks:"Stocks",indices:"Indices"};
+    const labelOf=(sym)=>{const m=instruments.find(x=>x.symbol===sym);return m?(m.cls==="crypto"?sym.replace("USDT","/USDT"):m.symbol):sym;};
+    function optionsHtml(sel){
+      let html=`<option value="USDT" ${sel==="USDT"?"selected":""}>USDT — Tether</option>`;
+      Object.keys(groups).forEach(cl=>{
+        const items=instruments.filter(m=>m.cls===cl && m.symbol!=="USDT");
+        if(!items.length) return;
+        html+=`<optgroup label="${groups[cl]}">`+items.map(m=>{
+          const nm = m.cls==="crypto"? m.symbol.replace("USDT","/USDT") : m.symbol;
+          return `<option value="${m.symbol}" ${sel===m.symbol?"selected":""}>${nm}${m.name&&m.name!==m.symbol?" — "+m.name:""}</option>`;
+        }).join("")+`</optgroup>`;
+      });
+      return html;
+    }
+
+    page.innerHTML = `
+      <div class="sec-title">Convert Coins</div>
+      <div class="sec-sub">See how much one asset is worth in another at live market rates. This is a calculator — it doesn't change your balance.</div>
+
+      <div class="card glass" style="max-width:520px;margin-top:8px">
+        <label>From</label>
+        <div style="display:flex;gap:10px">
+          <input id="fromAmt" type="number" value="1" min="0" step="any" style="flex:1" />
+          <select id="fromCoin" style="width:auto;min-width:140px">${optionsHtml("BTCUSDT")}</select>
+        </div>
+
+        <div style="display:flex;justify-content:center;margin:14px 0">
+          <button class="icon-btn" id="swapBtn" title="Swap" style="width:42px;height:42px;border-radius:12px">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/></svg>
+          </button>
+        </div>
+
+        <label>To</label>
+        <div style="display:flex;gap:10px">
+          <input id="toAmt" type="number" readonly style="flex:1;background:var(--panel2)" />
+          <select id="toCoin" style="width:auto;min-width:140px">${optionsHtml("USDT")}</select>
+        </div>
+
+        <div class="summary" style="margin-top:16px">
+          <div class="row"><span class="k">Rate</span><span class="num" id="rateLine">—</span></div>
+          <div class="row"><span class="k">From value (USD)</span><span class="num" id="fromUsd">—</span></div>
+          <div class="row"><span class="k">To value (USD)</span><span class="num" id="toUsd">—</span></div>
+        </div>
+      </div>
+
+      <div class="muted" style="font-size:11px;margin-top:12px">Live rates: crypto (CoinGecko), forex & metals (currency-api). Stocks/indices are demo values.</div>`;
+
+    const fromAmt=document.getElementById("fromAmt");
+    const toAmt=document.getElementById("toAmt");
+    const fromCoin=document.getElementById("fromCoin");
+    const toCoin=document.getElementById("toCoin");
+
+    function usdOf(sym){ return priceUSD[sym] || 0; }
+    function fmt(n){ if(!isFinite(n)) return "—"; if(n>=1) return n.toLocaleString("en-US",{maximumFractionDigits:4}); return n.toLocaleString("en-US",{maximumFractionDigits:8}); }
+
+    function convert(){
+      const amt=Number(fromAmt.value)||0;
+      const fu=usdOf(fromCoin.value), tu=usdOf(toCoin.value);
+      if(fu<=0||tu<=0){ toAmt.value=""; return; }
+      const usdValue=amt*fu;
+      const result=usdValue/tu;
+      toAmt.value=fmt(result);
+      // 1 from = ? to
+      document.getElementById("rateLine").textContent=`1 ${labelOf(fromCoin.value)} = ${fmt(fu/tu)} ${labelOf(toCoin.value)}`;
+      document.getElementById("fromUsd").textContent="$"+fmtNum(usdValue,2);
+      document.getElementById("toUsd").textContent="$"+fmtNum(result*tu,2);
+    }
+
+    fromAmt.addEventListener("input",convert);
+    fromCoin.addEventListener("change",convert);
+    toCoin.addEventListener("change",convert);
+    document.getElementById("swapBtn").onclick=()=>{
+      const f=fromCoin.value; fromCoin.value=toCoin.value; toCoin.value=f;
+      convert();
+    };
+
+    convert();
+  })();
+  </script>
+</body>
+</html>
